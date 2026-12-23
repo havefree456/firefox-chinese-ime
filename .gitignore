@@ -1,1 +1,6 @@
 node_modules/
+
+# 只收錄 Mozilla 簽署過的安裝檔
+/*.xpi
+dist/*
+!dist/*-signed.xpi

@@ -83,5 +83,5 @@ authorization of the copyright holder.
 
 ## 3. ICU（International Components for Unicode）Big5 對照
 
-- 用途：`data/big5.txt`（`B 特殊輸入用的 Big5 → Unicode 對照），以 Node.js 內建 ICU 的 Big5 解碼器（`tools/build-big5.js`）產生
+- 用途：`data/big5.txt`（`B 特殊輸入用的 Big5 → Unicode 對照），以 Node.js 內建 ICU 的 Big5 解碼器（vscode-chinese-ime 專案的 `tools/build-big5.js`）產生
 - 授權：Unicode License v3（授權全文見上方第 2 節）

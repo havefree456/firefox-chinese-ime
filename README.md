@@ -11,26 +11,53 @@
 
 ## 安裝（不需要管理員權限、不需要網路）
 
-把 `dist/firefox-chinese-ime-1.0.0.xpi` 複製到 RHEL 機器上，例如家目錄。
+需要 **Firefox 128 以上**，一般版和 ESR 都可以。安裝檔已經由 Mozilla 簽署，不需要修改 `about:config`。
 
-1. **確認是 ESR 版**：Firefox 選單 → 說明 → 關於 Firefox，要看到 `esr` 字樣。RHEL 內建的 Firefox 就是 ESR。
-2. **允許安裝未簽署的套件**：網址列輸入 `about:config` → 接受警告 → 搜尋 `xpinstall.signatures.required`
-   → 按兩下改成 `false`。安裝後也要維持 `false`，否則套件會被停用。
-3. **安裝**：網址列輸入 `file:///home/你的帳號/firefox-chinese-ime-1.0.0.xpi` 按 `Enter` → 按「新增」（Add）。
-   也可以在 `about:addons` 按齒輪 →「從檔案安裝附加元件…」。
-4. **Firefox 150 以上才需要**：在 `about:config` 把 `widget.gtk.native-emoji-dialog` 改成 `false`，
+1. 把 `firefox-chinese-ime-1.0.1-signed.xpi`（在 [Releases](https://github.com/havefree456/firefox-chinese-ime/releases) 或 `dist/`）複製到 RHEL 機器上，例如家目錄。
+2. 用 Firefox 開啟它，再按「新增」（Add）：
+
+   ```bash
+   firefox ~/firefox-chinese-ime-1.0.1-signed.xpi
+   ```
+
+   也可以在網址列輸入 `file:///home/你的帳號/firefox-chinese-ime-1.0.1-signed.xpi`，
+   或在 `about:addons` 按齒輪 →「從檔案安裝附加元件…」。
+3. **Firefox 150 以上才需要**：在 `about:config` 把 `widget.gtk.native-emoji-dialog` 改成 `false`，
    否則 `Ctrl+.`、`Ctrl+;` 會開啟表情符號視窗。
-5. **重新整理已經開著的網頁**。點一下輸入框，右下角會出現模式標籤 `英｜注音｜半｜⚙`，單按 `Shift` 就可以開始打中文。
+4. **重新整理已經開著的網頁**。點一下輸入框，右下角會出現模式標籤 `英｜注音｜半｜⚙`，單按 `Shift` 就可以開始打中文。
 
 升級時直接安裝新版即可，設定與選字學習會保留；升級後請重新整理網頁。
+
+### 只用指令安裝（不用按「新增」）
+
+1. **先關閉所有 Firefox**。這個帳號至少要開過一次 Firefox，才會有設定檔資料夾。
+2. 公司的終端機預設可能是 `tcsh`，先執行 `bash`，再貼上：
+
+   ```bash
+   XPI=~/firefox-chinese-ime-1.0.1-signed.xpi
+   P=$(ls -td ~/.mozilla/firefox/*/prefs.js ~/.config/mozilla/firefox/*/prefs.js 2>/dev/null | head -1)
+   P=${P%/prefs.js}; echo "設定檔資料夾：$P"
+   if [ -n "$P" ] && [ -f "$XPI" ]; then
+     mkdir -p "$P/extensions"
+     cp "$XPI" "$P/extensions/firefox-chinese-ime@offline.local.xpi"
+     echo 'user_pref("extensions.autoDisableScopes", 14);' >> "$P/user.js"
+     echo "完成，請啟動 Firefox"
+   else
+     echo "找不到設定檔資料夾或安裝檔"
+   fi
+   ```
+
+3. 啟動 Firefox：`firefox &`
+
+指令會安裝到最近用過的設定檔。`autoDisableScopes` 設成 `14`，是讓放進設定檔資料夾的套件自動啟用（預設會先停用，等使用者確認）。
 
 ### 裝不起來時
 
 | 狀況 | 處理方式 |
 | --- | --- |
-| 顯示「未經驗證，無法安裝」 | 步驟 2 沒有生效，或不是 ESR 版（一般版 Firefox 會忽略這個設定） |
-| `about:config` 被封鎖，或設定改不動 | 公司用政策鎖定了。在 `about:policies` 可以看到有哪些限制，需要請管理員放行 |
-| 只想先試用 | `about:debugging#/runtime/this-firefox` →「載入暫用附加元件…」→ 選 `.xpi`。關閉 Firefox 後就會消失 |
+| 顯示「未經驗證，無法安裝」 | 確認用的是檔名有 `-signed` 的檔案、Firefox 是 128 以上，並確認電腦的日期時間正確 |
+| 顯示與這個版本的 Firefox 不相容 | Firefox 低於 128。舊版的憑證已經過期，無法使用簽署過的套件 |
+| 安裝被系統管理員封鎖 | 公司用政策限制了套件。在 `about:policies` 可以看到有哪些限制，需要請管理員放行 |
 
 套件需要「存取您所有網站的資料」權限，因為它必須在網頁中接收按鍵、把字放進輸入框。
 
@@ -86,6 +113,7 @@
 
 - 只能用在**網頁內容**。Firefox 的網址列、搜尋列、`about:` 頁面不能使用，這是瀏覽器對擴充套件的限制；
   要搜尋中文時，可以先在網頁或設定頁的「試打」欄位打好再複製。
+- 用 `file://` 開啟的本機網頁可能無法使用（Firefox 153 測試結果）；一般的 `http`、`https` 網頁不受影響。
 - 密碼欄位不處理。
 - 隱私瀏覽視窗需要另外允許：`about:addons` → 中文輸入法 → 「在隱私瀏覽視窗執行」。
 - 某個網站的快速鍵與輸入法衝突時，可以在設定的「停用的網站」加入該網域。
@@ -96,6 +124,10 @@
 node --test test/engine.test.js   # 單元測試
 node tools/build.js               # 產生 dist/*.xpi（不需要 npm 套件）
 ```
+
+自己打包的 `.xpi` 沒有簽章。要永久安裝，需要到 [addons.mozilla.org](https://addons.mozilla.org/developers/) 選「由您自己託管」（On your own）送簽，
+每次送簽都要提高 `src/manifest.json` 的版本號，並附上原始碼（建置說明見 [BUILD.md](BUILD.md)）。
+開發時可以在 `about:debugging#/runtime/this-firefox` 暫時載入，關閉 Firefox 後就會消失。
 
 | 路徑 | 內容 |
 | --- | --- |
