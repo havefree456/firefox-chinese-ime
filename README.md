@@ -13,22 +13,23 @@
 
 需要 **Firefox 128 以上**，一般版和 ESR 都可以。安裝檔已經由 Mozilla 簽署，不需要修改 `about:config`。
 
-1. 把 `firefox-chinese-ime-1.0.1-signed.xpi`（在 [Releases](https://github.com/havefree456/firefox-chinese-ime/releases) 或 `dist/`）複製到 RHEL 機器上，例如家目錄。
-2. 用 Firefox 開啟它，再按「新增」（Add）：
+先把 `firefox-chinese-ime-1.0.1-signed.xpi`（在 [Releases](https://github.com/havefree456/firefox-chinese-ime/releases) 或 `dist/`）複製到 RHEL 機器上，例如家目錄。
 
-   ```bash
-   firefox ~/firefox-chinese-ime-1.0.1-signed.xpi
-   ```
+### 方法一：從附加元件頁面安裝（建議）
 
-   也可以在網址列輸入 `file:///home/你的帳號/firefox-chinese-ime-1.0.1-signed.xpi`，
-   或在 `about:addons` 按齒輪 →「從檔案安裝附加元件…」。
-3. **Firefox 150 以上才需要**：在 `about:config` 把 `widget.gtk.native-emoji-dialog` 改成 `false`，
-   否則 `Ctrl+.`、`Ctrl+;` 會開啟表情符號視窗。
-4. **重新整理已經開著的網頁**。點一下輸入框，右下角會出現模式標籤 `英｜注音｜半｜⚙`，單按 `Shift` 就可以開始打中文。
+1. 網址列輸入 `about:addons`，左側選「擴充套件」（Extensions）。
+2. 按右上方的齒輪 →「從檔案安裝附加元件…」（Install Add-on From File…）。
+3. 選擇 `firefox-chinese-ime-1.0.1-signed.xpi`，再按「新增」（Add）。
 
-升級時直接安裝新版即可，設定與選字學習會保留；升級後請重新整理網頁。
+### 方法二：用指令開啟安裝檔
 
-### 只用指令安裝（不用按「新增」）
+```bash
+firefox ~/firefox-chinese-ime-1.0.1-signed.xpi
+```
+
+右上角出現安裝提示後按「新增」（Add）。如果只看到空白網頁、沒有出現提示，請改用方法一。
+
+### 方法三：只用指令安裝（不用按「新增」）
 
 1. **先關閉所有 Firefox**。這個帳號至少要開過一次 Firefox，才會有設定檔資料夾。
 2. 公司的終端機預設可能是 `tcsh`，先執行 `bash`，再貼上：
@@ -49,12 +50,22 @@
 
 3. 啟動 Firefox：`firefox &`
 
-指令會安裝到最近用過的設定檔。`autoDisableScopes` 設成 `14`，是讓放進設定檔資料夾的套件自動啟用（預設會先停用，等使用者確認）。
+指令會安裝到最近用過的設定檔；找錯資料夾時，把 `P` 改成 `about:support` 顯示的「設定檔目錄」（Profile Directory）。
+`autoDisableScopes` 設成 `14`，是讓放進設定檔資料夾的套件自動啟用（預設會先停用，等使用者確認）。
+
+### 安裝後
+
+- **重新整理已經開著的網頁**。點一下輸入框，右下角會出現模式標籤 `英｜注音｜半｜⚙`，單按 `Shift` 就可以開始打中文。
+- **Firefox 150 以上才需要**：在 `about:config` 把 `widget.gtk.native-emoji-dialog` 改成 `false`，
+  否則 `Ctrl+.`、`Ctrl+;` 會開啟表情符號視窗。
+
+升級時直接安裝新版即可，設定與選字學習會保留；升級後請重新整理網頁。
 
 ### 裝不起來時
 
 | 狀況 | 處理方式 |
 | --- | --- |
+| 用指令開啟安裝檔，只出現空白網頁 | 改用方法一，從 `about:addons` 安裝 |
 | 顯示「未經驗證，無法安裝」 | 確認用的是檔名有 `-signed` 的檔案、Firefox 是 128 以上，並確認電腦的日期時間正確 |
 | 顯示與這個版本的 Firefox 不相容 | Firefox 低於 128。舊版的憑證已經過期，無法使用簽署過的套件 |
 | 安裝被系統管理員封鎖 | 公司用政策限制了套件。在 `about:policies` 可以看到有哪些限制，需要請管理員放行 |
