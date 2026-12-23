@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>中文輸入法設定</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main>
+<h1>中文輸入法設定</h1>
+<p class="note">變更後立即套用到所有分頁。</p>
+
+<h2>切換</h2>
+<label>切換中／英
+  <select id="shiftToggle">
+    <option value="single">單按 Shift</option>
+    <option value="double">按兩下 Shift</option>
+    <option value="off">不使用 Shift（改點右下角標籤或工具列圖示）</option>
+  </select>
+</label>
+<label class="check"><input type="checkbox" id="doubleCtrl"> 按兩下 Ctrl 也可以切換輸入法（與 Ctrl+Shift+Space 相同）</label>
+<fieldset id="schemes"><legend>要輪流切換的輸入法</legend>
+  <label class="check"><input type="checkbox" value="zhuyin"> 注音（大千鍵盤）</label>
+  <label class="check"><input type="checkbox" value="pinyin"> 拼音</label>
+  <label class="check"><input type="checkbox" value="cangjie"> 倉頡</label>
+</fieldset>
+
+<h2>輸入</h2>
+<label class="check"><input type="checkbox" id="chinesePunct"> 不按 Ctrl 的標點也輸出中文標點（例如 Shift+, 輸出 ，）</label>
+<label class="check"><input type="checkbox" id="associated"> 注音選字後顯示關聯詞（Shift+數字選取）</label>
+<label>每頁候選字數 <input type="number" id="pageSize" min="3" max="9"></label>
+<label>組字區字數上限 <input type="number" id="maxSyllables" min="4" max="60"></label>
+
+<h2>畫面</h2>
+<label>候選字大小（px） <input type="number" id="fontSize" min="12" max="40"></label>
+<label class="check"><input type="checkbox" id="showBadge"> 在輸入框有焦點時顯示右下角的模式標籤</label>
+
+<h2>選字學習</h2>
+<label class="check"><input type="checkbox" id="learning"> 記住選過的字詞</label>
+<button id="clear" type="button">清除學習記錄</button> <span id="cleared" role="status"></span>
+
+<h2>停用的網站</h2>
+<label for="disabledSites">每行一個網域，包含其子網域</label>
+<textarea id="disabledSites" rows="4" placeholder="example.com"></textarea>
+
+<h2>試打</h2>
+<label for="try">可以在這裡測試輸入法</label>
+<textarea id="try" rows="3"></textarea>
+</main>
+<script src="shared.js"></script>
+<script src="options.js"></script>
+<script src="content.js"></script>
+</body>
+</html>

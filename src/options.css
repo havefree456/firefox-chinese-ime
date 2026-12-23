@@ -1,0 +1,10 @@
+body { font: 16px/1.6 "Noto Sans CJK TC", "Noto Sans TC", "WenQuanYi Micro Hei", sans-serif; color: #1f2937; background: #fff; margin: 0; }
+main { max-width: 42em; margin: 0 auto; padding: 24px 16px 96px; }
+h1 { font-size: 24px; margin: 0; }
+h2 { font-size: 18px; margin: 28px 0 8px; padding-top: 12px; border-top: 1px solid #d1d5db; }
+label { display: block; margin: 8px 0; }
+fieldset { border: 1px solid #d1d5db; border-radius: 6px; margin: 8px 0; }
+input[type="number"] { width: 5em; }
+input, select, textarea, button { font: inherit; }
+textarea { width: 100%; box-sizing: border-box; }
+.note { color: #6b7280; margin: 4px 0 0; }
