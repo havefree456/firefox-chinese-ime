@@ -1,18 +1,27 @@
 'use strict';
 /**
- * 組字區、候選字與模式標籤。放在自己的 shadow root 裡，不會更動網頁編輯器的內容。
+ * 組字內容、候選字視窗與模式標籤。放在自己的 shadow root 裡，不會更動網頁編輯器的內容。
  * 樣式全部以 element.style 設定：網頁的 CSP 可能禁止 <style>，但不會限制這種方式。
+ *
+ * 外觀比照微軟注音：組字內容顯示在游標處並加上虛線底線，直式候選字視窗貼在要選的字下方。
  */
 const { isField } = require('./editable');
+const { draw, preedit, charRect, signature, make } = require('./inline');
 
-const C = { bg: '#ffffff', fg: '#1f2937', dim: '#6b7280', line: '#d1d5db', accent: '#c2410c', hi: '#fde7d9' };
+const LIGHT = { bg: '#ffffff', fg: '#111111', dim: '#5f6368', line: '#cccccc', foot: '#f2f2f2', hi: '#9bc9ef', hiFg: '#000000', on: '#0f6cbd' };
+const DARK = { bg: '#2b2b2b', fg: '#f5f5f5', dim: '#b0b0b0', line: '#4a4a4a', foot: '#1f1f1f', hi: '#1f5f99', hiFg: '#ffffff', on: '#2b7cd3' };
 const FONT = '"Noto Sans CJK TC","Noto Sans TC","WenQuanYi Micro Hei","AR PL UMing TW","Droid Sans Fallback",sans-serif';
+const GAP = 2;
 
-function box(tag, style, text) {
-  const el = document.createElement(tag);
-  Object.assign(el.style, style);
-  if (text !== undefined) el.textContent = text;
-  return el;
+/** 輸入框 target 後面看得到的底色，回傳 {bg, fg}；網頁終端機的底色在別的圖層，不是輸入框的上層元素 */
+function colorsBehind(target, { left, top, height }) {
+  for (const el of document.elementsFromPoint(left, top + height / 2)) {
+    if (el === target) continue; // 終端機的輸入框是透明的
+    const bg = getComputedStyle(el).backgroundColor;
+    const m = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(bg);
+    if (m) return { bg, fg: 0.3 * m[1] + 0.59 * m[2] + 0.11 * m[3] < 128 ? '#ffffff' : '#000000' };
+  }
+  return null;
 }
 
 class Overlay {
@@ -20,6 +29,13 @@ class Overlay {
     this.host = null;
     this.hint = '';
     this.hintTimer = null;
+    this.last = null; // 上一次 render 的內容，捲動、改變大小時重畫用
+    this.sig = '';
+    this.dark = window.matchMedia('(prefers-color-scheme: dark)');
+  }
+
+  get c() {
+    return this.dark.matches ? DARK : LIGHT;
   }
 
   _ensure(target) {
@@ -32,18 +48,15 @@ class Overlay {
         'z-index': '2147483647', 'pointer-events': 'none', display: 'block',
       })) s.setProperty(k, v, 'important');
       this.root = this.host.attachShadow({ mode: 'open' });
-      this.panel = box('div', {
+      this.ink = make('div', { position: 'absolute', left: '0', top: '0', userSelect: 'none' });
+      const win = {
         position: 'absolute', display: 'none', pointerEvents: 'auto', boxSizing: 'border-box', width: 'max-content',
-        background: C.bg, color: C.fg, border: '1px solid ' + C.line, borderRadius: '8px',
-        boxShadow: '0 4px 16px rgba(0,0,0,.25)', padding: '6px 10px', fontFamily: FONT,
-        lineHeight: '1.5', whiteSpace: 'nowrap', userSelect: 'none', cursor: 'default',
-      });
-      this.badge = box('div', {
-        position: 'absolute', display: 'none', width: 'max-content', pointerEvents: 'auto', background: C.bg, color: C.fg,
-        border: '1px solid ' + C.line, borderRadius: '6px', overflow: 'hidden', fontFamily: FONT,
-        fontSize: '13px', lineHeight: '22px', whiteSpace: 'nowrap', userSelect: 'none', cursor: 'pointer', opacity: '.92',
-      });
-      this.root.append(this.panel, this.badge);
+        fontFamily: FONT, whiteSpace: 'nowrap', userSelect: 'none', cursor: 'default',
+      };
+      this.badge = make('div', { ...win, borderRadius: '4px', overflow: 'hidden', fontSize: '13px', lineHeight: '22px', cursor: 'pointer', opacity: '.92' });
+      this.panel = make('div', { ...win, borderRadius: '4px', overflow: 'hidden', boxShadow: '0 4px 12px rgba(0,0,0,.25)', lineHeight: '1.45' });
+      this.note = make('div', { ...win, pointerEvents: 'none', borderRadius: '4px', padding: '1px 8px', fontSize: '15px', lineHeight: '1.5', color: '#fff', background: 'rgba(32,32,32,.92)' });
+      this.root.append(this.ink, this.badge, this.panel, this.note);
     }
     // 對話框（showModal）與全螢幕元素在最上層，標籤必須放在裡面才看得到
     let parent = document.fullscreenElement || document.documentElement;
@@ -70,13 +83,10 @@ class Overlay {
   }
 
   hide() {
+    this.last = null;
     if (!this.host) return;
-    this.panel.style.display = 'none';
-    this.badge.style.display = 'none';
-  }
-
-  remove() {
-    if (this.host) this.host.remove();
+    this.ink.textContent = '';
+    for (const el of [this.panel, this.badge, this.note]) el.style.display = 'none';
   }
 
   /** 短暫顯示提示訊息 */
@@ -86,132 +96,234 @@ class Overlay {
     this.hintTimer = setTimeout(() => {
       this.hint = '';
       redraw();
-    }, 1600);
+    }, 1200);
   }
 
   /**
-   * v：{preedit, caret, candidates}；m：{chinese, label, fullWidth, showBadge, fontSize}
+   * v：{preedit, caret, anchor, candidates}；m：{chinese, label, fullWidth, showBadge, fontSize, inline}
    */
   render(target, v, m) {
     this._ensure(target);
-    const show = v.preedit || v.candidates || this.hint;
-    this.panel.textContent = '';
-    if (show) {
-      this.panel.style.fontSize = m.fontSize + 'px';
-      if (v.preedit) this.panel.append(this._preedit(v));
-      if (v.candidates) this.panel.append(this._candidates(v.candidates, m));
-      if (this.hint) this.panel.append(box('div', { fontSize: '13px', color: C.accent }, this.hint));
-    }
-    this.panel.style.display = show ? 'block' : 'none';
+    this.last = [target, v, m];
+    this.sig = signature(target);
+    this.ink.textContent = '';
+    this.panel.style.display = this.note.style.display = 'none';
+    // 上層元素有 transform 時 fixed 不是以視窗為準，量出偏移量再扣掉
+    const o = this.host.getBoundingClientRect();
+    this.at = (el, x, y) => {
+      el.style.left = x - o.left + 'px';
+      el.style.top = y - o.top + 'px';
+    };
     this._drawBadge(m);
-    this.place(target);
+    this._placeBadge(target);
+    if (!v.preedit && !v.candidates && !this.hint) return;
+
+    const ink = this._ink(target, v, m);
+    const base = ink.line;
+    if (v.candidates) this._window(v, m, ink);
+    if (this.hint) {
+      this.note.textContent = this.hint;
+      this.note.style.display = 'block';
+      const n = this.note.getBoundingClientRect();
+      const { x, y } = this._beside(base, n);
+      const p = this.panel.getBoundingClientRect();
+      // 候選字視窗已經佔用那一側時，提示放在另一側
+      const clash = v.candidates && y < p.bottom && y + n.height > p.top;
+      this.at(this.note, x, clash ? (p.top >= base.bottom ? base.top - n.height - GAP : base.bottom + GAP) : y);
+    }
   }
 
-  _preedit(v) {
-    const line = box('div', { whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxWidth: '36em' });
-    const caret = v.caret === null || v.caret === undefined ? v.preedit.length : v.caret;
-    const ul = { borderBottom: '1px dashed ' + C.fg };
-    line.append(
-      box('span', ul, v.preedit.slice(0, caret)),
-      box('span', { borderLeft: '2px solid ' + C.accent, margin: '0 1px' }),
-      box('span', ul, v.preedit.slice(caret))
-    );
-    line.dataset.role = 'preedit';
-    return line;
+  /** 顯示組字內容，回傳 {line：候選字視窗要貼著的字或行, font} */
+  _ink(target, v, m) {
+    const anchor = v.anchor === undefined || v.anchor === null ? v.preedit.length : v.anchor;
+    const art = m.inline ? draw(this.ink, target, v) : null;
+    if (art) art.put(this.at);
+    if (art && !art.shown()) art.layer.remove();
+    else if (art) {
+      if (!v.preedit) art.layer.style.visibility = 'hidden'; // 只是要知道游標在哪裡
+      this._blink(art.p.beam);
+      const r = charRect(art.p, anchor);
+      return { line: { left: r.left, top: r.top - 1, bottom: r.bottom + 2, right: r.right } };
+    }
+    // 網頁終端機、量不到游標或設定關閉時：自己的組字框
+    const host = this._visible(target);
+    const c = (host.small && colorsBehind(target, host.r)) || this.c;
+    if (!v.preedit) return { line: { left: host.r.left, right: host.r.left, top: host.r.top, bottom: host.small ? host.r.bottom : host.r.top } };
+    const size = host.small && host.r.height >= 12 ? Math.min(m.fontSize, host.r.height * 0.8) : m.fontSize;
+    const box = make('div', {
+      position: 'absolute', boxSizing: 'border-box', width: 'max-content', maxWidth: '90vw', fontFamily: FONT, fontSize: size + 'px',
+      lineHeight: host.small ? Math.max(host.r.height, size * 1.2) + 'px' : '1.5', whiteSpace: 'pre-wrap', wordBreak: 'break-all',
+      background: c.bg, color: c.fg, ...(host.small ? {} : { border: '1px solid ' + c.line, borderRadius: '4px', padding: '2px 8px' }),
+    });
+    const p = preedit(v, c.fg);
+    box.append(p.wrap);
+    this.ink.append(box);
+    const b = box.getBoundingClientRect();
+    const vw = this._vw();
+    const x = Math.max(4, Math.min(host.r.left, vw - b.width - 4));
+    let y = host.r.top;
+    if (!host.small) {
+      y = host.r.top - b.height - 6;
+      if (y < 4) y = host.r.bottom + 6;
+      if (y + b.height > window.innerHeight - 4) y = Math.max(4, Math.min(host.r.bottom, window.innerHeight) - b.height - 40);
+    }
+    this.at(box, x, y);
+    this._blink(p.beam);
+    const r = charRect(p, anchor);
+    const f = box.getBoundingClientRect();
+    return { line: { left: r.left, right: r.right, top: host.small ? r.top - 1 : f.top, bottom: host.small ? r.bottom + 1 : f.bottom } };
   }
 
-  _candidates(c, m) {
-    const wrap = box('div', { borderTop: '1px solid ' + C.line, marginTop: '4px', paddingTop: '4px' });
-    wrap.dataset.role = 'candidates';
-    const rows = c.rows || [c.items];
-    rows.forEach((row, r) => {
-      const line = box('div', { display: 'flex', flexWrap: 'wrap', maxWidth: '40em' });
-      row.forEach((text, i) => {
-        const on = r === 0 && i === c.highlight;
-        const item = box('span', {
-          padding: '0 7px', borderRadius: '4px', cursor: 'pointer', background: on ? C.hi : 'transparent',
+  _blink(beam) {
+    if (beam.animate) beam.animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }], { duration: 1060, iterations: Infinity });
+  }
+
+  _vw() {
+    return document.documentElement.clientWidth || window.innerWidth;
+  }
+
+  /**
+   * 組字框要對齊的位置。網頁終端機（xterm.js）的輸入框很小，但會跟著游標移動：看得到就直接對齊它（small）；
+   * 藏在畫面外時改用看得到的上層元素。
+   */
+  _visible(target) {
+    const vw = this._vw();
+    const vh = window.innerHeight;
+    for (let n = target; n; n = n.parentElement || (n.getRootNode() || {}).host) {
+      const b = n.getBoundingClientRect();
+      const small = n === target && (b.width < 40 || b.height < 12);
+      const big = n === target ? b.width >= 1 && b.height >= 1 : b.width >= 40 && b.height >= 12;
+      if (big && b.right > 0 && b.bottom > 0 && b.left < vw && b.top < vh) return { r: b, small };
+    }
+    return { r: target.getBoundingClientRect(), small: false };
+  }
+
+  /** 尺寸為 box 的視窗貼著 line 擺放：優先放下面，放不下時放上面 */
+  _beside(line, box) {
+    const vw = this._vw();
+    const vh = window.innerHeight;
+    let x = Math.max(4, Math.min(line.left, vw - box.width - 4));
+    let y = line.bottom + GAP;
+    if (y + box.height > vh - 4) {
+      y = line.top - box.height - GAP;
+      if (y < 4) {
+        // 上下都放不下：靠邊並移到字的右邊（右邊沒位置則左邊），不要遮住正在打的字
+        y = Math.max(4, vh - box.height - 4);
+        const right = line.right + 8;
+        x = right + box.width <= vw - 4 ? right : Math.max(4, line.left - box.width - 8);
+      }
+    }
+    return { x, y };
+  }
+
+  _window(v, m, ink) {
+    const { panel, c } = this;
+    Object.assign(panel.style, {
+      display: 'block', fontSize: m.fontSize + 'px', background: c.bg, color: c.fg, border: '1px solid ' + c.line,
+      maxWidth: this._vw() - 8 + 'px',
+    });
+    panel.textContent = '';
+    panel.append(...this._list(v.candidates, false));
+    let box = panel.getBoundingClientRect();
+    if (box.height > window.innerHeight - 8) {
+      // 視窗太矮（例如很小的 iframe）：改成橫排
+      panel.textContent = '';
+      panel.append(...this._list(v.candidates, true));
+      box = panel.getBoundingClientRect();
+    }
+    const { x, y } = this._beside(ink.line, box);
+    this.at(panel, x, y);
+  }
+
+  /** 候選字清單與底部的列；flat 為橫排 */
+  _list(cand, flat) {
+    const { c } = this;
+    const assoc = cand.kind === 'assoc';
+    const columns = cand.columns || [{ base: cand.base, items: cand.items, active: true }];
+    const body = make('div', { display: 'flex', flexWrap: flat ? 'wrap' : 'nowrap', overflow: 'hidden' });
+    body.dataset.role = 'candidates';
+    for (const col of columns) {
+      const box = make('div', {
+        display: flat ? 'flex' : 'block', flexWrap: 'wrap', minWidth: flat || columns.length > 1 ? '0' : '6.5em', flex: columns.length > 1 ? '0 0 auto' : '1',
+      });
+      col.items.forEach((text, i) => {
+        const on = col.active && i === cand.highlight && !assoc;
+        const item = make('div', {
+          display: 'flex', alignItems: 'baseline', padding: flat ? '1px 8px' : '1px 14px 1px 10px', cursor: 'pointer',
+          background: on ? c.hi : 'transparent', color: on ? c.hiFg : c.fg,
         });
         item.dataset.action = 'pick';
-        item.dataset.value = String(c.base + r * c.pageSize + i);
-        if (r === 0) {
-          const label = (c.kind === 'assoc' ? '⇧' : '') + (i + 1);
-          item.append(box('span', { fontSize: '.7em', color: on ? C.accent : C.dim, marginRight: '3px' }, label));
-        }
-        item.append(box('span', {}, text));
-        line.append(item);
+        item.dataset.value = String(col.base + i);
+        // 展開時只有反白那一欄可以用數字鍵選，所以只有那一欄有編號
+        item.append(
+          make('span', { fontSize: '.72em', width: '1.6em', flex: 'none', color: on ? c.hiFg : c.dim, visibility: col.active ? 'visible' : 'hidden' }, String(i + 1)),
+          make('span', {}, text)
+        );
+        box.append(item);
       });
-      wrap.append(line);
-    });
-    if (c.pageCount > 1) {
-      const nav = box('div', { fontSize: '12px', color: C.dim, display: 'flex', gap: '4px' });
-      const btn = (t, action) => {
-        const b = box('span', { cursor: 'pointer', padding: '0 8px' }, t);
-        b.dataset.action = action;
-        return b;
-      };
-      nav.append(btn('◀', 'prev'), box('span', {}, `${c.page + 1}/${c.pageCount}`), btn('▶', 'next'));
-      wrap.append(nav);
+      body.append(box);
     }
-    return wrap;
+    const foot = make('div', {
+      display: 'flex', alignItems: 'center', gap: '2px', minHeight: '22px', padding: '0 4px 0 8px', fontSize: '13px',
+      color: c.dim, background: c.foot, borderTop: '1px solid ' + c.line,
+    });
+    const btn = (text, action, title) => {
+      const b = make('span', { cursor: 'pointer', padding: '0 6px' }, text);
+      b.dataset.action = action;
+      b.title = title;
+      return b;
+    };
+    if (assoc) foot.append(make('span', {}, 'Shift + 數字鍵'));
+    if (cand.pageCount > 1) {
+      foot.append(btn('◀', 'prev', '上一頁'), make('span', {}, `${cand.page + 1}/${cand.pageCount}`), btn('▶', 'next', '下一頁（空白鍵）'));
+    }
+    if (!assoc) {
+      const b = btn('', 'expand', cand.columns ? '收合' : '展開（Tab 或 →）');
+      Object.assign(b.style, { marginLeft: 'auto', padding: '0 4px', lineHeight: '1' });
+      b.append(make('span', {
+        display: 'inline-block', border: '1px solid ' + c.dim, borderRadius: '2px', padding: '0 3px', fontSize: '10px', lineHeight: '12px', pointerEvents: 'none',
+      }, cand.columns ? '←' : '→'));
+      foot.append(b);
+    }
+    return [body, foot];
   }
 
   _drawBadge(m) {
+    const { c } = this;
     this.badge.textContent = '';
-    this.badge.style.display = m.showBadge ? 'flex' : 'none';
+    Object.assign(this.badge.style, {
+      display: m.showBadge ? 'flex' : 'none', background: c.bg, color: c.fg, border: '1px solid ' + c.line,
+    });
     if (!m.showBadge) return;
     const seg = (text, action, title, style) => {
-      const b = box('span', { padding: '0 7px', borderLeft: '1px solid ' + C.line, ...style }, text);
+      const b = make('span', { padding: '0 7px', borderLeft: '1px solid ' + c.line, ...style }, text);
       b.dataset.action = action;
       b.title = title;
       this.badge.append(b);
     };
     seg(m.chinese ? '中' : '英', 'toggle', '切換中／英', {
-      borderLeft: 'none', color: '#fff', background: m.chinese ? C.accent : C.dim,
+      borderLeft: 'none', color: '#fff', background: m.chinese ? c.on : '#6b7280',
     });
-    seg(m.label, 'cycle', '切換輸入法', m.chinese ? {} : { color: C.dim });
+    seg(m.label, 'cycle', '切換輸入法', m.chinese ? {} : { color: c.dim });
     seg(m.fullWidth ? '全' : '半', 'width', '切換全形／半形', {});
     seg('⚙', 'options', '設定', {});
   }
 
-  /** 依輸入框位置擺放：優先放在輸入框上方，不遮住正在打的字 */
-  place(target) {
-    if (!this.host || !target) return;
-    const vw = document.documentElement.clientWidth || window.innerWidth;
-    const vh = window.innerHeight;
-    // 上層元素有 transform 時 fixed 不是以視窗為準，量出偏移量再扣掉
-    const o = this.host.getBoundingClientRect();
-    const put = (el, x, y) => {
-      el.style.left = Math.round(x - o.left) + 'px';
-      el.style.top = Math.round(y - o.top) + 'px';
-    };
-    // 網頁終端機（xterm.js）的輸入框很小，但會跟著游標移動：看得到就直接對齊它；
-    // 藏在畫面外時改用看得到的上層元素
-    let r = target.getBoundingClientRect();
-    for (let n = target; n; n = n.parentElement || (n.getRootNode() || {}).host) {
-      const b = n.getBoundingClientRect();
-      const big = n === target ? b.width >= 1 && b.height >= 1 : b.width >= 40 && b.height >= 12;
-      if (big && b.right > 0 && b.bottom > 0 && b.left < vw && b.top < vh) {
-        r = b;
-        break;
-      }
-    }
-    const gap = 6;
-    if (this.badge.style.display !== 'none') {
-      const b = this.badge.getBoundingClientRect();
-      const x = vw - b.width - 12;
-      let y = vh - b.height - 12;
-      // 視窗較窄時右下角可能就是輸入框或旁邊的送出按鈕：改放在輸入框上方
-      if (x < r.right + 90 && y < r.bottom + 60 && r.top - b.height - gap > 4) y = Math.min(y, r.top - b.height - gap - 16);
-      put(this.badge, x, y);
-    }
-    if (this.panel.style.display === 'none') return;
-    this.panel.style.maxWidth = vw - 16 + 'px';
-    const p = this.panel.getBoundingClientRect();
-    const x = Math.max(8, Math.min(r.left, vw - p.width - 8));
-    let y = r.top - p.height - gap;
-    if (y < 4) y = r.bottom + gap;
-    if (y + p.height > vh - 4) y = Math.max(4, Math.min(r.bottom, vh) - p.height - 40); // 幾乎佔滿畫面的輸入區：貼在底部
-    put(this.panel, x, y);
+  _placeBadge(target) {
+    if (this.badge.style.display === 'none') return;
+    const { r } = this._visible(target);
+    const b = this.badge.getBoundingClientRect();
+    const x = this._vw() - b.width - 12;
+    let y = window.innerHeight - b.height - 12;
+    // 視窗較窄時右下角可能就是輸入框或旁邊的送出按鈕：改放在輸入框上方
+    if (x < r.right + 90 && y < r.bottom + 60 && r.top - b.height - 6 > 4) y = Math.min(y, r.top - b.height - 22);
+    this.at(this.badge, x, y);
+  }
+
+  /** 捲動、改變大小或網頁搬動輸入框後重新擺放；位置沒變時不重畫（游標才會正常閃爍） */
+  place(target, force) {
+    if (!this.host || !this.last || this.last[0] !== target) return;
+    if (force || signature(target) !== this.sig) this.render(...this.last);
   }
 }
 

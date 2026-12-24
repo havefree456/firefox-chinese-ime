@@ -1,12 +1,13 @@
 'use strict';
 /* global browser, IME_DEFAULTS */
 const $ = (id) => document.getElementById(id);
+const CHECKS = ['doubleCtrl', 'shiftEnglish', 'extraCtrl', 'chinesePunct', 'associated', 'inline', 'showBadge', 'learning'];
 const schemeBoxes = [...document.querySelectorAll('#schemes input')];
 
 async function load() {
   const r = await browser.storage.local.get('settings');
   const s = { ...IME_DEFAULTS.settings, ...r.settings };
-  for (const id of ['doubleCtrl', 'chinesePunct', 'associated', 'showBadge', 'learning']) $(id).checked = s[id];
+  for (const id of CHECKS) $(id).checked = s[id];
   for (const id of ['shiftToggle', 'pageSize', 'maxSyllables', 'fontSize']) $(id).value = s[id];
   for (const b of schemeBoxes) b.checked = s.schemes.includes(b.value);
   $('disabledSites').value = s.disabledSites.join('\n');
@@ -28,7 +29,7 @@ function save(e) {
     disabledSites: $('disabledSites').value.split('\n')
       .map((l) => l.trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/[/:].*$/, '')).filter(Boolean),
   };
-  for (const id of ['doubleCtrl', 'chinesePunct', 'associated', 'showBadge', 'learning']) settings[id] = $(id).checked;
+  for (const id of CHECKS) settings[id] = $(id).checked;
   for (const id of ['pageSize', 'maxSyllables', 'fontSize']) settings[id] = number(id);
   browser.storage.local.set({ settings });
 }

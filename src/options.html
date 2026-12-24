@@ -26,12 +26,15 @@
 </fieldset>
 
 <h2>輸入</h2>
+<label class="check"><input type="checkbox" id="shiftEnglish"> 中文模式按住 Shift 打字母時輸入英文（平常大寫，Caps Lock 開著時小寫）</label>
+<label class="check"><input type="checkbox" id="extraCtrl"> Ctrl+Shift+2～8、Ctrl+Shift+' 輸出 ＠＃＄％＾＆＊＂（網站的快速鍵與它們衝突時可關閉）</label>
 <label class="check"><input type="checkbox" id="chinesePunct"> 不按 Ctrl 的標點也輸出中文標點（例如 Shift+, 輸出 ，）</label>
 <label class="check"><input type="checkbox" id="associated"> 注音選字後顯示關聯詞（Shift+數字選取）</label>
 <label>每頁候選字數 <input type="number" id="pageSize" min="3" max="9"></label>
 <label>組字區字數上限 <input type="number" id="maxSyllables" min="4" max="60"></label>
 
 <h2>畫面</h2>
+<label class="check"><input type="checkbox" id="inline"> 組字內容直接顯示在輸入框的游標處（某個網站顯示不正常時可關閉，改用浮動的組字框）</label>
 <label>候選字大小（px） <input type="number" id="fontSize" min="12" max="40"></label>
 <label class="check"><input type="checkbox" id="showBadge"> 在輸入框有焦點時顯示右下角的模式標籤</label>
 

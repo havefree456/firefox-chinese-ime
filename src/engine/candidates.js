@@ -1,8 +1,8 @@
 'use strict';
 
-const EXPANDED_ROWS = 5;
+const EXPANDED_COLUMNS = 5;
 
-/** 分頁候選字清單（可展開成表格檢視，與微軟注音相同） */
+/** 分頁候選字清單，直式排列；可往右展開成表格，每一欄是一頁（與微軟注音相同） */
 class CandidateList {
   /**
    * @param {Array<{text:string}>} items
@@ -14,6 +14,7 @@ class CandidateList {
     this.pageSize = Math.max(1, pageSize | 0);
     this.index = 0;
     this.expanded = false;
+    this.firstColumn = 0; // 展開時最左邊那一欄的頁碼
     this.kind = kind;
   }
 
@@ -55,11 +56,11 @@ class CandidateList {
     this.index = (((this.index + delta) % n) + n) % n;
   }
 
-  /** 表格檢視中上下移動一列（一頁） */
-  moveRow(delta) {
-    const n = this.items.length;
-    if (!n) return;
-    this.index = Math.min(n - 1, Math.max(0, this.index + delta * this.pageSize));
+  /** 展開時左右移動一欄（一頁），停在同一列；已經在最旁邊時不動 */
+  moveColumn(delta) {
+    const page = this.page + delta;
+    if (page < 0 || page >= this.pageCount) return;
+    this.index = Math.min(this.items.length - 1, this.index + delta * this.pageSize);
   }
 
   nextPage() {
@@ -86,10 +87,12 @@ class CandidateList {
       kind: this.kind,
     };
     if (this.expanded) {
-      v.rows = [];
-      for (let p = this.page; p < Math.min(this.pageCount, this.page + EXPANDED_ROWS); p++) {
-        const s = p * this.pageSize;
-        v.rows.push(this.items.slice(s, s + this.pageSize).map((i) => i.text));
+      // 反白移出畫面時才捲動，其餘時候各欄位置不變
+      this.firstColumn = Math.min(this.page, Math.max(this.firstColumn, this.page - EXPANDED_COLUMNS + 1));
+      v.columns = [];
+      for (let p = this.firstColumn; p < Math.min(this.pageCount, this.firstColumn + EXPANDED_COLUMNS); p++) {
+        const base = p * this.pageSize;
+        v.columns.push({ base, items: this.items.slice(base, base + this.pageSize).map((i) => i.text), active: p === this.page });
       }
     }
     return v;

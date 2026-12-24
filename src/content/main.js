@@ -3,12 +3,13 @@
 /**
  * 內容腳本主程式：攔截鍵盤事件、管理組字狀態。
  *
- * 組字中的文字只顯示在自己的浮動視窗，按 Enter 才一次放進網頁的輸入框，
+ * 組字中的文字是畫在輸入框游標處的圖層，按 Enter 才一次放進網頁的輸入框，
  * 所以不會干擾網頁編輯器；組字中的 Enter 也不會傳給網頁，不會把訊息送出去。
  */
 const { Engine, LABELS } = require('./engine');
 const { TapDetector } = require('./taps');
 const { Overlay } = require('./overlay');
+const { charInput } = require('./keys');
 const { editableOf, deepActive, charBefore, insertText, insertDetached } = require('./editable');
 const { UserModel } = require('../engine/dictionary');
 const { ctrlSymbol, fullWidthText } = require('../engine/punctuation');
@@ -116,7 +117,7 @@ class Ime {
 
   toggle() {
     this.setState({ chinese: !this.state.chinese });
-    this.say();
+    this.bell(this.state.chinese ? '中' : '英');
   }
 
   /** 切換輸入法；英文模式時先切回中文 */
@@ -124,17 +125,12 @@ class Ime {
     const list = this.settings.schemes.length ? this.settings.schemes : IME_DEFAULTS.settings.schemes;
     const i = list.indexOf(this.state.scheme);
     this.setState({ chinese: true, scheme: this.state.chinese || i < 0 ? list[(i + 1) % list.length] : this.state.scheme });
-    this.say();
+    this.bell('中·' + LABELS[this.state.scheme]);
   }
 
   toggleWidth() {
     this.setState({ fullWidth: !this.state.fullWidth });
-    this.say();
-  }
-
-  say() {
-    const s = this.state;
-    this.bell((s.chinese ? '中·' + LABELS[s.scheme] : '英') + (s.fullWidth ? '·全形' : ''));
+    this.bell(this.state.fullWidth ? '全形' : '半形');
   }
 
   bell(text) {
@@ -248,14 +244,14 @@ class Ime {
     for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu']) {
       on(t, (e) => this.onMouse(e));
     }
-    const move = () => this.target && this.overlay.place(this.target);
-    window.addEventListener('resize', move, true);
-    window.addEventListener('scroll', move, true);
+    const move = (force) => this.target && this.overlay.place(this.target, force);
+    window.addEventListener('resize', () => move(true), true);
+    window.addEventListener('scroll', () => move(false), true);
     // 送出訊息後輸入框可能被網頁移除或搬動
     setInterval(() => {
       if (!this.target) return;
       if (!this.target.isConnected) this.focus(deepActive());
-      else move();
+      else move(false);
     }, 700);
   }
 
@@ -285,6 +281,7 @@ class Ime {
       case 'options': send({ type: 'openOptions' }); break;
       case 'prev': if (win) win.prevPage(); break;
       case 'next': if (win) win.nextPage(); break;
+      case 'expand': if (win) win.expanded = !win.expanded; break;
       case 'pick': {
         const r = win ? this.scheme.selectAt(Number(hit.value)) : {};
         if (r.commit) this.commit(r.commit);
@@ -340,7 +337,7 @@ class Ime {
       return true;
     }
     if (e.altKey || e.metaKey || e.ctrlKey || e.getModifierState('AltGraph')) {
-      const sym = chinese && e.ctrlKey && !e.altKey && !e.metaKey ? ctrlSymbol(e.key) : null;
+      const sym = chinese && e.ctrlKey && !e.altKey && !e.metaKey ? ctrlSymbol(e.key, this.settings.extraCtrl) : null;
       if (sym) {
         this.special.cancel();
         this.feed({ kind: 'symbol', ch: sym });
@@ -351,10 +348,8 @@ class Ime {
     }
 
     if (isChar) {
-      const numpad = e.location === KeyboardEvent.DOM_KEY_LOCATION_NUMPAD;
       if (chinese) {
-        const input = { kind: numpad ? 'literal' : 'char', ch: e.key };
-        if (this.special.active) input.kind = 'char';
+        const input = charInput(e, this.settings.shiftEnglish);
         if (this.settings.chinesePunct) input.lastChar = charBefore(this.target);
         this.feed(input);
         return true;
@@ -378,8 +373,7 @@ class Ime {
     this.prepare();
     if (e.ctrlKey || e.altKey || e.metaKey) return false;
     if (isChar) {
-      const numpad = e.location === KeyboardEvent.DOM_KEY_LOCATION_NUMPAD;
-      this.queue.push({ kind: numpad ? 'literal' : 'char', ch: e.key });
+      this.queue.push(charInput(e, this.settings.shiftEnglish));
       this.bell('載入詞庫…');
       return true;
     }
@@ -394,17 +388,17 @@ class Ime {
       this.overlay.hide();
       return;
     }
-    let v = { preedit: '', caret: null, candidates: null };
+    let v = { preedit: '', caret: null, anchor: 0, candidates: null };
     if (this.scheme) v = this.scheme.view();
     if (this.special.active) {
       const at = v.caret === null ? v.preedit.length : v.caret;
       const pre = this.special.view().preedit;
-      v = { preedit: v.preedit.slice(0, at) + pre + v.preedit.slice(at), caret: at + pre.length, candidates: null };
+      v = { preedit: v.preedit.slice(0, at) + pre + v.preedit.slice(at), caret: at + pre.length, anchor: at, candidates: null };
     }
     const s = this.state;
     this.overlay.render(this.target, v, {
       chinese: s.chinese, label: LABELS[s.scheme], fullWidth: s.fullWidth,
-      showBadge: this.settings.showBadge, fontSize: this.settings.fontSize,
+      showBadge: this.settings.showBadge, fontSize: this.settings.fontSize, inline: this.settings.inline,
     });
   }
 }

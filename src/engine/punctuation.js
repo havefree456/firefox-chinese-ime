@@ -70,17 +70,20 @@ function symbolFullWidth(ch) {
 }
 
 /**
- * 中文模式 Ctrl + 符號鍵 → 中文符號（依 Windows 11 微軟注音實測，另加 ～（）《》），一律放進組字區。
+ * 中文模式 Ctrl + 符號鍵 → 中文符號（依 Windows 11 微軟注音實測，另加 ～「」《》），一律放進組字區。
  * 不按 Ctrl 的符號為半形；設定 chinesePunct 開啟時才由 Punctuator 轉成中文標點。
  */
 const CTRL_SYMBOLS = {
   ',': '，', '.': '。', ';': '；', "'": '、', '[': '【', ']': '】',
   '{': '｛', '}': '｝', ':': '：', '?': '？', '!': '！',
-  '~': '～', '(': '（', ')': '）', '<': '《', '>': '》',
+  '~': '～', '(': '「', ')': '」', '<': '《', '>': '》',
 };
+const EXTRA_CTRL_SYMBOLS = '@#$%^&*"'; // Ctrl+Shift+2～8、Ctrl+Shift+' → ＠＃＄％＾＆＊＂
 
-function ctrlSymbol(ch) {
-  return Object.prototype.hasOwnProperty.call(CTRL_SYMBOLS, ch) ? CTRL_SYMBOLS[ch] : null;
+/** @param {boolean} [extra] 是否包含 EXTRA_CTRL_SYMBOLS（設定 extraCtrl） */
+function ctrlSymbol(ch, extra = true) {
+  if (Object.prototype.hasOwnProperty.call(CTRL_SYMBOLS, ch)) return CTRL_SYMBOLS[ch];
+  return extra && ch.length === 1 && EXTRA_CTRL_SYMBOLS.includes(ch) ? fullWidthChar(ch) : null;
 }
 
 class Punctuator {

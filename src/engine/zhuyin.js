@@ -14,7 +14,7 @@
  *   ← → Home End              移動游標；候選字是游標後面那個字（游標在最後時為最後一個字）
  *   Enter                     送出；Esc 清除整個組字區
  * 候選字視窗：
- *   ↓ ↑ 移動、空白鍵／PageDown 下一頁、PageUp 上一頁、Tab 或 → 展開成表格、
+ *   ↓ ↑ 移動、空白鍵／PageDown 下一頁、PageUp 上一頁、Tab 或 → 往右展開成表格（每一欄是一頁，← → 換欄）、
  *   數字鍵或 Enter 選字（選字後游標移到下一個字）、Esc 關閉；最後一個候選是注音本身
  * 關聯詞（設定開啟時）：選字後顯示接續的詞，Shift + 數字選取、空白鍵下一頁
  *
@@ -179,20 +179,18 @@ class ZhuyinScheme {
     if (c) {
       switch (name) {
         case 'Down':
-          if (c.expanded) c.moveRow(1);
-          else c.move(1);
+          c.move(1);
           return {};
         case 'Up':
-          if (c.expanded) c.moveRow(-1);
-          else c.move(-1);
+          c.move(-1);
           return {};
         case 'Right':
         case 'Tab':
-          if (c.expanded) c.move(1);
+          if (c.expanded) c.moveColumn(1);
           else c.expanded = true;
           return {};
         case 'Left':
-          if (c.expanded) c.move(-1);
+          if (c.expanded) c.moveColumn(-1);
           else c.prevPage();
           return {};
         case 'PageDown':
@@ -506,9 +504,11 @@ class ZhuyinScheme {
   view() {
     const { before, partial, after } = this._splitText();
     const win = this.cand || this.assoc;
+    const atEnd = this.cursor === this.syllables.length;
     return {
       preedit: before + partial + after,
-      caret: this.cursor === this.syllables.length ? null : (before + partial).length,
+      caret: atEnd ? null : (before + partial).length,
+      anchor: before.length - (atEnd && !partial ? lastCharOf(before).length : 0), // 候選字視窗對齊的字
       candidates: win ? win.view() : null,
     };
   }

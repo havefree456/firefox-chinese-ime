@@ -140,24 +140,19 @@ class PinyinScheme {
         this.reset();
         return {};
       case 'Tab':
-        if (this.hasWindow()) {
-          if (this.cand.expanded) this.cand.move(1);
-          else this.cand.expanded = true;
-          return {};
-        }
-        return { commit: this.flush(), passthrough: true };
-      // ↑↓ 移動反白，←→ 換頁；展開成表格後為上下左右移動
-      case 'Up':
-        if (this.cand) this.cand.expanded ? this.cand.moveRow(-1) : this.cand.move(-1);
-        return {};
-      case 'Down':
-        if (this.cand) this.cand.expanded ? this.cand.moveRow(1) : this.cand.move(1);
+        if (!this.hasWindow()) return { commit: this.flush(), passthrough: true };
+      // falls through：與注音相同，Tab 或 → 往右展開成表格，展開後 ←→ 換欄；↑↓ 移動反白
+      case 'Right':
+        if (this.cand) this.cand.expanded ? this.cand.moveColumn(1) : (this.cand.expanded = true);
         return {};
       case 'Left':
-        if (this.cand) this.cand.expanded ? this.cand.move(-1) : this.cand.prevPage();
+        if (this.cand) this.cand.expanded ? this.cand.moveColumn(-1) : this.cand.prevPage();
         return {};
-      case 'Right':
-        if (this.cand) this.cand.expanded ? this.cand.move(1) : this.cand.nextPage();
+      case 'Up':
+        if (this.cand) this.cand.move(-1);
+        return {};
+      case 'Down':
+        if (this.cand) this.cand.move(1);
         return {};
       case 'PageUp':
         if (this.cand) this.cand.prevPage();
@@ -357,11 +352,13 @@ class PinyinScheme {
   }
 
   view() {
-    let pre = this.parts.map((p) => p.text).join('') + this.segs.map((s) => s.text).join("'");
+    const done = this.parts.map((p) => p.text).join('');
+    let pre = done + this.segs.map((s) => s.text).join("'");
     if (this.raw.endsWith("'")) pre += "'";
     return {
       preedit: pre,
       caret: null,
+      anchor: done.length,
       candidates: this.cand && this.cand.length ? this.cand.view() : null,
     };
   }

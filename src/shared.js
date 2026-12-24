@@ -12,6 +12,9 @@ var IME_DEFAULTS = {
     fontSize: 18,
     associated: false,
     chinesePunct: false,
+    shiftEnglish: true, // 中文模式按住 Shift 打英文
+    extraCtrl: true, // Ctrl+Shift+2～8、Ctrl+Shift+' 輸出全形符號
+    inline: true, // 組字內容直接顯示在輸入框的游標處
     learning: true,
     showBadge: true,
     disabledSites: [],

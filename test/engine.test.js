@@ -10,6 +10,7 @@ const { UserModel } = require('../src/engine/dictionary');
 const { ctrlSymbol } = require('../src/engine/punctuation');
 const { SpecialInput } = require('../src/engine/special');
 const { LAYOUT, TONES } = require('../src/engine/zhuyin');
+const { isShiftLetter, charInput } = require('../src/content/keys');
 
 const engine = new Engine();
 const DATA = path.join(__dirname, '..', 'data');
@@ -62,7 +63,89 @@ test('符號：不按 Ctrl 為半形，chinesePunct 開啟時為中文標點', (
   assert.equal(type(make('zhuyin'), 'su3cl3?{Enter}'), '你好?');
   assert.equal(type(make('zhuyin', undefined, { chinesePunct: true }), 'su3cl3?{Enter}'), '你好？');
   assert.equal(type(make('zhuyin'), '!'), '!');
-  assert.deepEqual([',', '.', "'", '[', '?', '/', 'a'].map(ctrlSymbol), ['，', '。', '、', '【', '？', null, null]);
+  assert.equal([...',.;\'[]{}:?!~()<>'].map((c) => ctrlSymbol(c)).join(''), '，。；、【】｛｝：？！～「」《》');
+  assert.equal([...'@#$%^&*"'].map((c) => ctrlSymbol(c)).join(''), '＠＃＄％＾＆＊＂');
+  assert.deepEqual(['@', '"', '/', 'a', 'Enter'].map((c) => ctrlSymbol(c, false)), [null, null, null, null, null]);
+  assert.deepEqual(['/', 'a', '-', 'Enter'].map((c) => ctrlSymbol(c)), [null, null, null, null]);
+});
+
+test('按住 Shift 打英文：大小寫與 Caps Lock 相反才算按了 Shift', () => {
+  const key = (k, shift, caps, location = 0) => ({ key: k, shiftKey: shift, location, getModifierState: (m) => m === 'CapsLock' && caps });
+  assert.equal(isShiftLetter(key('A', true, false)), true);
+  assert.equal(isShiftLetter(key('a', true, true)), true); // Caps Lock 開著：Shift 打出小寫
+  assert.equal(isShiftLetter(key('A', false, true)), false); // 只開 Caps Lock：照常打注音
+  assert.equal(isShiftLetter(key('a', true, false)), false); // 遠端桌面補上的 Shift
+  assert.equal(isShiftLetter(key('A', true, true)), false);
+  assert.equal(isShiftLetter(key('!', true, false)), false);
+  assert.deepEqual(charInput(key('A', true, false), true), { kind: 'literal', ch: 'A' });
+  assert.deepEqual(charInput(key('A', true, false), false), { kind: 'char', ch: 'A' });
+  assert.deepEqual(charInput(key('1', false, false, 3), true), { kind: 'literal', ch: '1' });
+});
+
+test('組字中夾雜英文：你OK好，沒打完的注音刪除', () => {
+  const s = make('zhuyin');
+  type(s, 'su3');
+  s.insertLiteral('O');
+  s.insertLiteral('K');
+  type(s, 'cl3');
+  assert.equal(pre(s), '你OK好');
+  type(s, 'su');
+  s.insertLiteral('a');
+  assert.equal(type(s, '{Enter}'), '你OK好a');
+});
+
+test('候選字：→ 往右展開，每一欄是一頁；↑↓ 逐字、←→ 換欄', () => {
+  const setups = [['zhuyin', 'u6{Down}'], ['pinyin', 'yi'], ['cangjie', 'a']];
+  for (const [id, keys] of setups) {
+    const s = make(id);
+    type(s, keys);
+    const at = () => s.cand.index;
+    assert.ok(s.cand.length > 60, id + ' 候選字數');
+    assert.equal(s.view().candidates.columns, undefined);
+    type(s, '{Right}');
+    let v = s.view().candidates;
+    assert.equal(at(), 0);
+    assert.deepEqual(v.columns.map((c) => c.base), [0, 9, 18, 27, 36]);
+    assert.deepEqual(v.columns.map((c) => c.active), [true, false, false, false, false]);
+    type(s, '{Down}{Down}{Right}');
+    assert.equal(at(), 11);
+    type(s, '{Tab}{Tab}{Tab}');
+    assert.equal(at(), 38);
+    assert.equal(s.view().candidates.columns[0].base, 0); // 還在畫面內，不捲動
+    type(s, '{Right}');
+    v = s.view().candidates;
+    assert.equal(v.columns[0].base, 9);
+    assert.equal(v.columns[4].active, true);
+    type(s, '{Left}{Up}');
+    assert.equal(at(), 37);
+    const want = s.cand.items[4 * 9 + 2].text; // 數字鍵選反白那一欄
+    type(s, '3');
+    assert.ok(pre(s).startsWith(want), id + ' 數字鍵');
+    type(make(id), keys + '{Left}{Left}');
+  }
+  // 最後一欄比較短：停在最後一個；在最旁邊時不動
+  const s = make('zhuyin');
+  type(s, 'su3{Down}{Tab}');
+  const last = s.cand.pageCount - 1;
+  type(s, '{Up}');
+  assert.equal(s.cand.page, last);
+  const i = s.cand.index;
+  type(s, '{Right}');
+  assert.equal(s.cand.index, i);
+});
+
+test('候選字視窗對齊的字（anchor）', () => {
+  const s = make('zhuyin');
+  type(s, 'su3cl3{Down}');
+  assert.equal(s.view().anchor, 1); // 你|好
+  type(s, '{Escape}{Home}{Down}');
+  assert.equal(s.view().anchor, 0);
+  const p = make('pinyin');
+  type(p, 'nihao hao');
+  assert.equal(p.view().anchor, 2);
+  const c = make('cangjie');
+  type(c, 'a ab');
+  assert.equal(c.view().anchor, 1);
 });
 
 test('選字學習：學過的詞要贏過拆開的單字（矩陣乘法）', () => {

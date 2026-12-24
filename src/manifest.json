@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "中文輸入法（注音／拼音／倉頡）",
   "short_name": "中文輸入法",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "不需要系統輸入法，直接在網頁的輸入框輸入繁體中文。完全離線，詞庫內建。",
   "browser_specific_settings": {
     "gecko": {
